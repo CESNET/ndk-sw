@@ -64,6 +64,11 @@ struct tclock {
 
 	uint64_t incr;
 
+	/* INCR change tracking, needed for PPS based frequency measurement */
+	unsigned incrChanges;               /* number of INCR changes */
+	uint64_t incrPrev;                  /* INCR value before the last change */
+	struct nc_tsu_time incrChangeTime;  /* TSU time just after the last change */
+
 	int32_t tsu_gen_frequency;
 };
 
@@ -140,6 +145,18 @@ static inline void tsu_set_time(struct timespecx *time)
 	tsu_time.fraction = time->tv_xsec;
 	tsu_time.fraction <<= 34;
 	nc_tsu_set_rtr(tsu_comp, tsu_time);
+}
+
+/*
+ * write new INCR value and remember when it was changed
+ */
+void tsu_write_inc(struct tclock *cl, uint64_t incr)
+{
+	cl->incrPrev = cl->incr;
+	cl->incr = incr;
+	nc_tsu_set_inc(tsu_comp, incr);
+	cl->incrChangeTime = nc_tsu_get_rtr(tsu_comp);
+	cl->incrChanges++;
 }
 
 /*
@@ -298,8 +315,7 @@ void adj_clock_system(struct tclock *cl)
 	new_inc = compute_increment(timespecx2us(dTs), timespecx2us(dTr), offset, frac64b2nsd(cl->incr) * 1e-9);
 
 	incr = cl->incr;
-	cl->incr = double2frac64(new_inc);
-	nc_tsu_set_inc(tsu_comp, cl->incr);
+	tsu_write_inc(cl, double2frac64(new_inc));
 
 	printf("TSU set inc: 0x%02x:%08x (change from prev: %+6d)\n",
 			(unsigned int)(cl->incr >> 32), (unsigned int)(cl->incr & 0xFFFFFFFF), (int)(cl->incr - incr));
