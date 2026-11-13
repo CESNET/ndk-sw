@@ -309,38 +309,49 @@ void adj_clock_system(struct tclock *cl)
 			(1000000000.f/frac64b2nsd(cl->incr) - cl->tsu_gen_frequency));
 }
 
-void engine_system(struct tclock *cl)
+/*
+ * one step of synchronisation to system time
+ * returns nonzero when the time measurement failed and should be repeated
+ */
+int sync_system_once(struct tclock *cl)
 {
 	struct timespecx tsu_time, sys_time;
 	struct timespecx diff;
 
+	if (get_tsu_sys_timespecx_with_mindiff(&tsu_time, &sys_time))
+		return 1;
+
+	printf("\n");
+	print_tsx("TSU time:    ", tsu_time, " (UTC)\n");
+	print_tsx("System time: ", sys_time, " (UTC)\n");
+
+	/* comparison: systime - RTR time */
+	diff = tsx_diff(sys_time, tsu_time);
+	if (abs(diff.tv_sec) > MAX_DIVERGENCE) {
+		struct timespecx tsx;
+
+		printf("Time diverged too much - reseting TSU time to system time\n");
+		sys_get_time(&tsx);
+		tsu_set_time(&tsx);
+		return 0;
+	}
+
+	cl->currentRealTime = tsu_time;
+	cl->currentSystemTime = sys_time;
+
+	adj_clock_system(cl);
+
+	cl->lastRealTime = tsu_time;
+	cl->lastSystemTime = sys_time;
+
+	return 0;
+}
+
+void engine_system(struct tclock *cl)
+{
 	while (RUN) {
-		if (get_tsu_sys_timespecx_with_mindiff(&tsu_time, &sys_time))
+		if (sync_system_once(cl))
 			continue;
-
-		printf("\n");
-		print_tsx("TSU time:    ", tsu_time, " (UTC)\n");
-		print_tsx("System time: ", sys_time, " (UTC)\n");
-
-		/* comparison: systime - RTR time */
-		diff = tsx_diff(sys_time, tsu_time);
-		if (abs(diff.tv_sec) > MAX_DIVERGENCE) {
-			struct timespecx tsx;
-
-			printf("Time diverged too much - reseting TSU time to system time\n");
-			sys_get_time(&tsx);
-			tsu_set_time(&tsx);
-			usleep(SLEEPTIME);
-			continue;
-		}
-
-		cl->currentRealTime = tsu_time;
-		cl->currentSystemTime = sys_time;
-
-		adj_clock_system(cl);
-
-		cl->lastRealTime = tsu_time;
-		cl->lastSystemTime = sys_time;
 
 		usleep(SLEEPTIME);
 	}
