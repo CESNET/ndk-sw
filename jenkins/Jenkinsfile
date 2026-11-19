@@ -1,3 +1,5 @@
+@Library('liberouter') _
+
 def projectpath = "ndk/swbase"
 def osreleasevers = [
 //		["centos", "centos7", "7.9.2009", "rpm"],
@@ -120,6 +122,63 @@ node {
 			if (pkg == "rpm") {
 				sh """createrepo --update ${CI_SNAPSHOTS_PATH}/${projectpath}/${BRANCH_NAME}/${osname}-${osreleasever}"""
 			}
+		}
+	}
+}
+
+stage("Test RPM installation on HW server") {
+	// Reserves (and powers on) one of the HW test servers, see jenkinslibs
+	withReservedNode(label: 'hwtest', attempts: 5, reserveWait: 30, bootWait: 30, runTime: 30) { hwnode ->
+		cleanWs()
+
+		def osdir = sh(returnStdout: true, script: '''
+			. /etc/os-release
+			case " $ID $ID_LIKE " in
+				*" rhel "*|*" fedora "*) echo "oraclelinux-${VERSION_ID%%.*}" ;;
+				*) echo "unsupported:$ID-$VERSION_ID" ;;
+			esac
+		''').trim()
+		if (osdir.startsWith("unsupported")) {
+			error("HW test server '${hwnode}' runs an unsupported OS (${osdir})")
+		}
+
+		copyArtifacts projectName: env.JOB_NAME, selector: specific(env.BUILD_NUMBER),
+			filter: "${osdir}/*.rpm", target: 'rpms/', flatten: true
+
+		dir('rpms') {
+			sh '''
+				set -e
+				pkg=$(ls nfb-framework-[0-9]*.rpm)
+				want=$(rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$pkg")
+				ver=$(rpm -qp --qf '%{VERSION}' "$pkg")
+				# DKMS module version has no dist tag, take it from the packaged source dir
+				dkmsver=$(rpm -qlp "$pkg" | sed -n 's|^/usr/src/nfb-dkms-\\([^/]*\\)/dkms.conf$|\\1|p')
+				[ -n "$dkmsver" ] || { echo "Cannot determine DKMS module version"; exit 1; }
+
+				echo "Previously installed: $(rpm -q nfb-framework || true)"
+				if rpm -q "$want" >/dev/null; then
+					sudo dnf reinstall -y "./$pkg"
+				else
+					sudo dnf install -y "./$pkg"
+					# The server may have a newer snapshot installed
+					rpm -q "$want" >/dev/null || sudo dnf downgrade -y "./$pkg"
+				fi
+				rpm -q "$want"
+
+				# Driver must be built by DKMS for the running kernel
+				dkmsstat=$(sudo dkms status -m nfb-dkms -v "$dkmsver" -k "$(uname -r)")
+				echo "DKMS status: $dkmsstat"
+				case "$dkmsstat" in *installed*) ;; *) echo "nfb-dkms/$dkmsver not installed"; exit 1 ;; esac
+
+				sudo modprobe -r nfb || true
+				sudo modprobe nfb
+				loaded=$(cat /sys/module/nfb/version)
+				echo "Loaded nfb module version: $loaded"
+				case "$loaded" in "$ver"*) ;; *) echo "Unexpected module version"; exit 1 ;; esac
+
+				sleep 2
+				nfb-info -l
+			'''
 		}
 	}
 }
