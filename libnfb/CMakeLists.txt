@@ -31,6 +31,12 @@ if (${CONFIG_HAVE_MAVX2})
 	add_compile_definitions(CONFIG_HAVE_MAVX2)
 endif()
 
+# AVX-512F code is compiled per function (target attribute) and selected at runtime
+check_c_compiler_flag("-mavx512f" CONFIG_HAVE_MAVX512F)
+if (${CONFIG_HAVE_MAVX2} AND ${CONFIG_HAVE_MAVX512F})
+	add_compile_definitions(CONFIG_HAVE_MAVX512F)
+endif()
+
 find_path(NFB_DRIVER_INCLUDE_DIRS
 	NAMES nfb.h
 	PATHS ${CMAKE_CURRENT_SOURCE_DIR}/../drivers/kernel/include
