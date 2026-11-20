@@ -69,5 +69,7 @@ endfunction ()
 
 # \brief Setup environment for NFB
 function (nfb_cmake_env)
-	set(CMAKE_C_FLAGS "-std=gnu99 -pedantic -Wall -Wextra" PARENT_SCOPE)
+	# Append: CMAKE_C_FLAGS starts with the caller's CFLAGS (e.g. the distribution's
+	# optimization flags in a package build), which must not be dropped.
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=gnu99 -pedantic -Wall -Wextra" PARENT_SCOPE)
 endfunction ()
