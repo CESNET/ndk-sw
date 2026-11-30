@@ -1,3 +1,11 @@
+* Mon Nov 30 2026 Martin Spinler <spinler@cesnet.cz> - 6.32.1-1
+- [FEATURE] nfb-tsu: add external PPS synchronization mode
+- [FEATURE] libnfb-ext: implement component locks
+- [FIX] libnfb-ext-grpc: fix DMA address issues
+- [FIX] NDP Calypte: fix buffer issues
+- [FIX] boot: fix some booting issues on N6010 / FB2CDG1
+- [FIX] boot: check the firmware after full cycle when using quick boot
+
 * Wed Oct 7 2026 Martin Spinler <spinler@cesnet.cz> - 6.32.0-1
 - [FEATURE] libnfb: add nfb_fdt_rxhdr_hash function
 - [FEATURE] nfb-bootstrap: support FB2CDG1 card
