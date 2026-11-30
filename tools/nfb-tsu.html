@@ -57,7 +57,10 @@
 <li class="toctree-l2"><a class="reference internal" href="nfb-eth.html">nfb-eth</a></li>
 <li class="toctree-l2"><a class="reference internal" href="nfb-mdio.html">nfb-mdio</a></li>
 <li class="toctree-l2"><a class="reference internal" href="nfb-dma.html">nfb-dma</a></li>
-<li class="toctree-l2 current"><a class="current reference internal" href="#">nfb-tsu</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">nfb-tsu</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#synchronization-modes">Synchronization modes</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="nfb-busdebugctl.html">nfb-busdebugctl</a></li>
 </ul>
 </li>
@@ -118,12 +121,33 @@
              
   <section id="nfb-tsu">
 <span id="id1"></span><h1>nfb-tsu<a class="headerlink" href="#nfb-tsu" title="Link to this heading"></a></h1>
-<p>Tool for synchronizing timestamping unit with system time.</p>
+<p>Tool for synchronizing timestamping unit with system time or with an external PPS signal.</p>
 <p>Timestamping unit is typically included in NDK-based firmware.
-This tool can control and synchronize the TSU with system time.
-It runs on background and periodically computes time difference and adjusts increment register in the TSU.</p>
+This tool can control and synchronize the TSU with system time or with a PPS (pulse per second) signal connected to the card.
+It runs on background, periodically measures the TSU time error and adjusts increment register in the TSU.</p>
 <p>If the TSU is not controlled, it doesn’t produces valid timestamps and the timestamp value in received packets will be typically null.</p>
+<section id="synchronization-modes">
+<h2>Synchronization modes<a class="headerlink" href="#synchronization-modes" title="Link to this heading"></a></h2>
+<p>The mode is selected by the <strong>-m</strong> argument:</p>
+<dl class="simple">
+<dt><code class="docutils literal notranslate"><span class="pre">auto</span></code> (default)</dt><dd><p>The TSU follows the PPS signal when the firmware has a PPS input and the PPS edges are aligned to system time seconds (within 10 ms).
+Otherwise, or when the PPS signal is lost, the TSU follows system time.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">system</span></code></dt><dd><p>The TSU follows system time, typically synchronized by NTP or PTP.</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">pps</span></code></dt><dd><p>The TSU follows the PPS signal only. Whole seconds of the TSU time are taken from system time.
+When the PPS signal is lost, the TSU keeps running at the last measured frequency (holdover).</p>
+</dd>
+<dt><code class="docutils literal notranslate"><span class="pre">pps-free</span></code></dt><dd><p>Like <code class="docutils literal notranslate"><span class="pre">pps</span></code>, but for a PPS signal that is not aligned to UTC, e.g. a free-running generator.
+The TSU time is set from system time at start and then follows only the PPS rate and phase; whole seconds are not checked.</p>
+</dd>
+</dl>
+<p>In the PPS modes, the TSU latches its time at every PPS edge.
+The tool reads the latched value once per second shortly after the expected edge, measures the TSU clock frequency between the edges
+and adjusts the increment so that the TSU second starts at the PPS edge. Phase errors larger than 10 us are corrected by a step of the TSU time.
+Delay of the PPS input (e.g. cable delay) can be compensated by the <strong>-o</strong> argument in nanoseconds.</p>
 <p>For debugging use the <strong>-D</strong> argument.</p>
+</section>
 </section>
 
 
