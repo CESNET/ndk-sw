@@ -29,6 +29,16 @@ enum nc_idcomp_repeater {
 
 #define IDCOMP_SYSMON_OFFSET            0x80
 #define SYSMON_REG2TEMP(value) ((value) * 769 / 100 - 273150)
+/* UltraScale+ SYSMONE4 transfer function with the internal reference (UG580), in mdeg C */
+#define SYSMON_USP_REG2TEMP(value) ((int32_t) ((int64_t) (value) * 509314 / 65536 - 280231))
+
+/* UltraScale+ is the default; only firmware that marks its ID component as 7-series gets the XADC formula. */
+static inline int nc_idcomp_sysmon_is_7series(const void *fdt, int node)
+{
+	const char *type = (const char *) fdt_getprop(fdt, node, "sysmon-type", NULL);
+
+	return type != NULL && !strcmp(type, "7series");
+}
 
 static inline int nc_idcomp_sysmon_get_temp(struct nfb_device *dev, int32_t *val)
 {
@@ -47,7 +57,7 @@ static inline int nc_idcomp_sysmon_get_temp(struct nfb_device *dev, int32_t *val
 
 	nfb_comp_close(comp);
 
-	*val = SYSMON_REG2TEMP(temp);
+	*val = nc_idcomp_sysmon_is_7series(nfb_get_fdt(dev), nodeoffset) ? SYSMON_REG2TEMP(temp) : SYSMON_USP_REG2TEMP(temp);
 
 	return 0;
 }
