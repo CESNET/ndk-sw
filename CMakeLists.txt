@@ -99,6 +99,11 @@ set(CPACK_RPM_NfbExtGrpc_PACKAGE_NAME   "nfb-ext-grpc")
 set(CPACK_RPM_python_PACKAGE_NAME       "python3-nfb")
 set(CPACK_RPM_SPEC_MORE_DEFINE "%define __python python3")
 
+# The source RPM %build runs plain cmake, which adds no optimization without a build type.
+if(NOT DEFINED CPACK_RPM_SOURCE_PKG_BUILD_PARAMS)
+	set(CPACK_RPM_SOURCE_PKG_BUILD_PARAMS "-DCMAKE_BUILD_TYPE=RelWithDebInfo")
+endif()
+
 set(CPACK_RPM_PACKAGE_RELEASE           ${GIT_VERSION_RELEASE})
 set(CPACK_RPM_PACKAGE_RELEASE_DIST      ON)
 set(CPACK_RPM_PACKAGE_LICENSE           "BSD and GPLv2")
@@ -125,13 +130,13 @@ set(CPACK_RPM_DebugTools_PACKAGE_PROVIDES     "netcope-common-debug")
 if(USE_DPDK)
 	set(CPACK_RPM_ndp-tool-dpdk_PACKAGE_NAME "ndp-tool-dpdk")
 	set(CPACK_RPM_ndp-tool-dpdk_PACKAGE_REQUIRES "nfb-framework, dpdk-nfb, dpdk-nfb-tools")
-	set (CPACK_RPM_SOURCE_PKG_BUILD_PARAMS "-DUSE_DPDK=true")
+	string(APPEND CPACK_RPM_SOURCE_PKG_BUILD_PARAMS " -DUSE_DPDK=true")
 endif()
 
 if(USE_XDP)
 	set(CPACK_RPM_ndp-tool-xdp_PACKAGE_NAME "ndp-tool-xdp")
 	set(CPACK_RPM_ndp-tool-xdp_PACKAGE_REQUIRES "nfb-framework, libxdp, libbpf")
-	set (CPACK_RPM_SOURCE_PKG_BUILD_PARAMS "-DUSE_XDP=true")
+	string(APPEND CPACK_RPM_SOURCE_PKG_BUILD_PARAMS " -DUSE_XDP=true")
 endif()
 
 set(CPACK_RPM_Main_PRE_INSTALL_SCRIPT_FILE    "${CMAKE_CURRENT_BINARY_DIR}/package/preinst")
