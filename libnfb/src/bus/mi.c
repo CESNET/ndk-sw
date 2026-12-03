@@ -39,6 +39,7 @@ struct nfb_bus_mi_priv
 	off_t mmap_offset;
 	void * space;
 	bool is_wc_mapped;
+	bool use_avx512;	/* write 64 B aligned chunks with one store */
 };
 
 /*
@@ -72,6 +73,50 @@ static inline ssize_t _nfb_bus_mi_memcopy_wr_##impl(void *bus_priv, const void *
 }
 
 
+#ifdef CONFIG_HAVE_MAVX512F
+/*
+ * Writes each 64 B aligned chunk with one 64 B store, the rest as nfb_bus_mi_memcopy_avx2_sse2.
+ *
+ * On an uncached mapping every store becomes one PCIe write request and the stores do not
+ * overlap: a store costs about the same whatever its size (~110 ns on Skylake-SP for 4 to 32 B,
+ * 160 ns for 64 B), so a 64 B write as one store is ~1.4x faster than as 2 x 32 B, and the
+ * ascending address order is kept (one TLP, its dwords in order).
+ * Plain (temporal) stores, as the unaligned AVX2 paths use: the wrapper fences when the bus is
+ * mapped as write-combining.
+ */
+__attribute__((target("avx512f")))
+static ssize_t nfb_bus_mi_memcopy_avx512(void *dst, const void *src, size_t nbyte, size_t offset, bool *wc_used)
+{
+	ssize_t ret = nbyte;
+	if (nfb_bus_mi_memcopy_simple(dst, src, nbyte, offset, wc_used))
+		return ret;
+
+	if (nfb_bus_mi_memcopy_prelude(&dst, &src, &nbyte, &offset, wc_used))
+		return ret;
+
+	if (((uintptr_t) dst & 0x3F) == 0) {
+		while (nbyte >= 64) {
+			_mm512_store_si512(dst, _mm512_loadu_si512(src));
+			src = (const uint8_t *) src + 64;
+			dst = (uint8_t *) dst + 64;
+			nbyte -= 64;
+		}
+		if (nbyte == 0)
+			return ret;
+	}
+
+	if (nfb_bus_mi_memcopy_interlude_avx_sse2(&dst, &src, &nbyte, &offset, wc_used))
+		return ret;
+	if (nfb_bus_mi_memcopy_postlude(&dst, &src, &nbyte, &offset, wc_used))
+		return ret;
+
+	return ret;
+}
+
+/* Only the write wrapper is used; reads stay on avx2_sse2 */
+__NFB_BUS_MI_MEMCOPY_TEMPLATE(avx512)
+#endif
+
 __NFB_BUS_MI_MEMCOPY_TEMPLATE(avx2_sse2)
 __NFB_BUS_MI_MEMCOPY_TEMPLATE(noopt)
 
@@ -82,6 +127,11 @@ ssize_t nfb_bus_mi_read(void *bus_priv, void *buf, size_t nbyte, off_t offset)
 
 ssize_t nfb_bus_mi_write(void *bus_priv, const void *buf, size_t nbyte, off_t offset)
 {
+	/* nfb_comp_write calls this directly for MI buses (nfb.c), so the dispatch is here */
+#ifdef CONFIG_HAVE_MAVX512F
+	if (((struct nfb_bus_mi_priv *) bus_priv)->use_avx512)
+		return _nfb_bus_mi_memcopy_wr_avx512(bus_priv, buf, nbyte, offset);
+#endif
 	return _nfb_bus_mi_memcopy_wr_avx2_sse2(bus_priv, buf, nbyte, offset);
 }
 
@@ -118,6 +168,7 @@ int nfb_bus_open_mi(void *dev_priv, int bus_node, int comp_node, void **bus_priv
 
 	prop = fdt_getprop(fdt, bus_node, "map-as-wc", &proplen);
 	bus->is_wc_mapped = prop && proplen == 0;
+	bus->use_avx512 = false;
 
 	/* Find MI driver node in FDT */
 	fdt_offset = fdt_path_offset(fdt, path);
@@ -165,6 +216,9 @@ int nfb_bus_open_mi(void *dev_priv, int bus_node, int comp_node, void **bus_priv
 			1) {
 		ops->read = nfb_bus_mi_read;
 		ops->write = nfb_bus_mi_write;
+#ifdef CONFIG_HAVE_MAVX512F
+		bus->use_avx512 = __builtin_cpu_supports("avx512f");
+#endif
 	}
 
 	return 0;
